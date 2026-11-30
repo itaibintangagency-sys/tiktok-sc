@@ -1,0 +1,40 @@
+# Rahasia: JANGAN PERNAH di-commit
+.env
+.env.*
+!.env.example
+cookies*.txt
+*.pem
+*.key
+
+# Data mentah dan hasil (berisi data order, kreator, dan seller)
+*.csv
+*.xlsx
+*.xls
+*.jsonl
+MCN/
+TAP/
+CHECKPOINT_*
+PROGRESS_*
+OUTPUT*
+INPUT*.xlsx
+debug_html/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.vercel/
+
+# Supabase lokal
+supabase/.temp/
+supabase/.branches/
+
+# Sistem
+.DS_Store
+Thumbs.db
