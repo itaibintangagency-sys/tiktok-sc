@@ -24,7 +24,8 @@ function* daySlices(from, to) {
   let d = new Date(`${from}T00:00:00Z`);
   const end = new Date(`${to}T00:00:00Z`);
   while (d <= end) {
-    const e = new Date(Math.min(d.getTime() + 6 * 86400000, end.getTime()));
+    // 3 hari per panggilan agar tiap panggilan tetap di bawah batas waktu 8 detik.
+    const e = new Date(Math.min(d.getTime() + 2 * 86400000, end.getTime()));
     yield [iso(d), iso(e)];
     d = new Date(e.getTime() + 86400000);
   }
@@ -59,6 +60,7 @@ export async function runUpload(file, onProgress) {
   let gmv = 0;
   let sent = 0;
   let buffer = [];
+  const orders = new Set();
 
   const sendPart = async (part) => {
     const { error } = await sb.rpc("ingest_order_chunk", { p_batch: batchId, p_rows: part });
@@ -82,6 +84,7 @@ export async function runUpload(file, onProgress) {
               }
               const m = mapRow(row, version, lineNo);
               gmv += Number(m.commission_gmv);
+              orders.add(m.order_id);
               rowCount++;
               buffer.push(m);
               if (buffer.length >= CHUNK_ROWS) {
@@ -115,7 +118,7 @@ export async function runUpload(file, onProgress) {
     onProgress({ stage: "Mencocokkan dengan angka dari file...", percent: 99, rows: rowCount, sent });
     const { error: eu } = await sb
       .from("upload_batch")
-      .update({ client_row_count: rowCount, client_gmv: gmv })
+      .update({ client_row_count: rowCount, client_gmv: gmv, client_order_count: orders.size })
       .eq("id", batchId);
     if (eu) throw new Error(`Gagal mencatat angka file: ${eu.message}`);
 
