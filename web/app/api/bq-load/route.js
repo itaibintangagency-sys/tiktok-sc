@@ -1,4 +1,4 @@
-import { bqEnabled, clearDates, loadRows } from "../../../lib/bigquery.js";
+import { bqEnabled, loadRows } from "../../../lib/bigquery.js";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -35,7 +35,8 @@ export async function POST(req) {
     if (!Array.isArray(rows) || rows.length > MAX_ROWS) return Response.json({ error: `Maksimal ${MAX_ROWS} baris per permintaan.` }, { status: 400 });
     if (!Array.isArray(clear) || clear.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d))) return Response.json({ error: "Tanggal tidak valid." }, { status: 400 });
 
-    await clearDates(source, clear);
+    // Hanya menambah baris (tanpa DELETE, karena sandbox melarang DML). Duplikat akibat unggah ulang
+    // dibuang oleh view order_line_latest (versi terbaru per source+order_id+sku_id).
     if (rows.length) {
       const now = new Date().toISOString();
       await loadRows(rows.map((r) => ({
