@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AuthGate from "../../components/AuthGate";
 import { getSupabase } from "../../lib/supabase";
+import { downloadCsv } from "../../lib/csv";
 import { addDays, missingDays, num, pct, rp } from "../../lib/format";
 
 function ShopsInner() {
@@ -71,6 +72,7 @@ function ShopsInner() {
         </label>
         <label>Dari<input type="date" value={from} min={range?.min_day} max={range?.max_day} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>Sampai<input type="date" value={to} min={range?.min_day} max={range?.max_day} onChange={(e) => setTo(e.target.value)} /></label>
+        <button className="secondary" disabled={!rows.length} onClick={() => downloadCsv(`toko_${source}_${from}_${to}.csv`, [{ key: "shop_code", label: "Kode Toko" }, { key: "shop_name", label: "Nama Toko" }, { key: "gmv", label: "GMV" }, { key: "gmv_settled", label: "GMV settle" }, { key: "gmv_pending", label: "GMV pending" }, { key: "gmv_ineligible", label: "GMV ineligible" }, { key: "gmv_unpaid", label: "GMV unpaid" }, { key: "order_count", label: "Order" }, { key: "agency_earnings", label: "Pendapatan agensi" }], rows)}>Unduh CSV</button>
         {range && <span className="muted small">Data tersedia: {range.min_day} s.d. {range.max_day}</span>}
       </div>
 

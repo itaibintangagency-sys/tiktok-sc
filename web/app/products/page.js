@@ -5,6 +5,7 @@ import AuthGate from "../../components/AuthGate";
 import RangeBar from "../../components/RangeBar";
 import { getSupabase } from "../../lib/supabase";
 import { useDataRange } from "../../lib/useRange";
+import { downloadCsv } from "../../lib/csv";
 import { num, pct, rp } from "../../lib/format";
 
 function ProductsInner() {
@@ -40,6 +41,7 @@ function ProductsInner() {
       <h1>Performa produk</h1>
       <RangeBar source={source} setSource={setSource} r={r} note="Baris order mentah hanya disimpan 31 hari terakhir, jadi halaman ini hanya menampilkan rentang itu. Peringkat toko dan tren harian tetap lengkap di menu Toko.">
         <label>Cari (nama produk/toko/ID)<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mis. mukena" /></label>
+        <button className="secondary" disabled={!shown.length} onClick={() => downloadCsv(`produk_${source}_${r.from}_${r.to}.csv`, [{ key: "product_id", label: "ID Produk" }, { key: "product_name", label: "Nama Produk" }, { key: "shop_code", label: "Kode Toko" }, { key: "shop_name", label: "Nama Toko" }, { key: "gmv", label: "GMV" }, { key: "gmv_settled", label: "GMV settle" }, { key: "order_count", label: "Order" }, { key: "quantity", label: "Jumlah" }], shown)}>Unduh CSV</button>
       </RangeBar>
       {error && <div className="card err">{error}</div>}
       {r.range && r.valid && (

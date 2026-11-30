@@ -4,6 +4,7 @@ import AuthGate from "../../components/AuthGate";
 import RangeBar from "../../components/RangeBar";
 import { getSupabase } from "../../lib/supabase";
 import { useDataRange } from "../../lib/useRange";
+import { downloadCsv } from "../../lib/csv";
 import { num, pct, rp } from "../../lib/format";
 
 function CreatorsInner() {
@@ -40,6 +41,7 @@ function CreatorsInner() {
       <h1>Performa kreator</h1>
       <RangeBar source={source} setSource={setSource} r={r} note="Baris order mentah hanya disimpan 31 hari terakhir, jadi halaman ini hanya menampilkan rentang itu. Peringkat toko dan tren harian tetap lengkap di menu Toko.">
         <label>Cari username<input value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <button className="secondary" disabled={!shown.length} onClick={() => downloadCsv(`kreator_${source}_${r.from}_${r.to}.csv`, [{ key: "creator_username", label: "Kreator" }, { key: "gmv", label: "GMV" }, { key: "gmv_settled", label: "GMV settle" }, { key: "livestream_gmv", label: "GMV livestream" }, { key: "order_count", label: "Order" }, { key: "shop_count", label: "Toko" }, { key: "product_count", label: "Produk" }, { key: "agency_earnings", label: "Pendapatan agensi" }], shown)}>Unduh CSV</button>
       </RangeBar>
       {error && <div className="card err">{error}</div>}
       {r.range && r.valid && (
