@@ -41,6 +41,9 @@ export default function AuthGate({ allow = ["admin", "data", "viewer"], children
         <strong>tiktok-sc</strong>
         <nav>
           <Link href="/shops">Toko</Link>
+          <Link href="/products">Produk</Link>
+          <Link href="/creators">Kreator</Link>
+          <Link href="/coverage">Kelengkapan</Link>
           {["admin", "data"].includes(state.role) && <Link href="/upload">Upload</Link>}
           {state.role === "admin" && <Link href="/settings">Pengaturan</Link>}
         </nav>

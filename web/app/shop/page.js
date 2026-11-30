@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import AuthGate from "../../components/AuthGate";
 import { getSupabase } from "../../lib/supabase";
-import { num, rp } from "../../lib/format";
+import { addDays, num, pct, rp } from "../../lib/format";
 
 function ShopInner() {
   const q = useSearchParams();
@@ -15,7 +15,18 @@ function ShopInner() {
   const [shop, setShop] = useState(null);
   const [names, setNames] = useState([]);
   const [days, setDays] = useState([]);
+  const [prods, setProds] = useState([]);
+  const [prodNote, setProdNote] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!code || !from || !to) return;
+    // Peringkat produk dibatasi 31 hari terakhir dari rentang yang dipilih.
+    const start = addDays(to, -30) > from ? addDays(to, -30) : from;
+    setProdNote(start > from ? `Produk dihitung ${start} s.d. ${to} (maksimal 31 hari).` : "");
+    getSupabase().rpc("product_ranking", { p_source: source, p_from: start, p_to: to, p_shop_code: code, p_limit: 20 })
+      .then(({ data }) => setProds(data || []));
+  }, [code, source, from, to]);
 
   useEffect(() => {
     if (!code) return;
@@ -69,6 +80,25 @@ function ShopInner() {
           </tbody>
         </table>
       </div>
+      {prods.length > 0 && (
+        <>
+          <h2>Produk teratas toko</h2>
+          {prodNote && <p className="muted small">{prodNote}</p>}
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Produk</th><th>GMV</th><th>Settle</th><th>Order</th><th>Jumlah</th></tr></thead>
+              <tbody>
+                {prods.map((x) => (
+                  <tr key={x.product_id}>
+                    <td style={{ maxWidth: 460, whiteSpace: "normal" }}>{x.product_name || "(nama belum ada)"}<div className="muted small">{x.product_id}</div></td>
+                    <td>{rp(x.gmv)}</td><td>{pct(x.gmv_settled, x.gmv)}</td><td>{num(x.order_count)}</td><td>{num(x.quantity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       {names.length > 1 && (
         <>
           <h2>Riwayat nama toko</h2>
