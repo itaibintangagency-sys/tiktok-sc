@@ -1,78 +1,119 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AuthGate from "../../components/AuthGate";
 import { getSupabase } from "../../lib/supabase";
 import { runUpload } from "../../lib/uploader";
 import { num, rp } from "../../lib/format";
 
+const STATUS_LABEL = { menunggu: "Menunggu", berjalan: "Berjalan", cocok: "Berhasil & cocok", tidakcocok: "Tidak cocok", gagal: "Gagal", dilewati: "Dilewati" };
+
 function UploadInner() {
-  const [file, setFile] = useState(null);
+  const [queue, setQueue] = useState([]); // {file, status, result, error}
   const [busy, setBusy] = useState(false);
+  const [current, setCurrent] = useState(-1);
   const [progress, setProgress] = useState(null);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
   const [history, setHistory] = useState([]);
+  const stopRef = useRef(false);
 
   const loadHistory = useCallback(async () => {
     const { data } = await getSupabase()
       .from("upload_batch")
       .select("id,source,file_name,header_version,period_start,period_end,row_count,order_count,total_gmv,status,error,created_at")
       .order("created_at", { ascending: false })
-      .limit(20);
+      .limit(30);
     setHistory(data || []);
   }, []);
 
   useEffect(() => { loadHistory(); }, [loadHistory]);
 
+  function pick(e) {
+    const files = Array.from(e.target.files || []);
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    setQueue(files.map((file) => ({ file, status: "menunggu", result: null, error: "" })));
+    setProgress(null);
+  }
+
+  const patch = (i, p) => setQueue((q) => q.map((it, idx) => (idx === i ? { ...it, ...p } : it)));
+
   async function start() {
-    setBusy(true); setError(""); setResult(null); setProgress({ stage: "Memulai...", percent: 0 });
-    try {
-      const res = await runUpload(file, setProgress);
-      setResult(res);
-    } catch (e) {
-      setError(String(e.message || e));
-    } finally {
-      setBusy(false);
+    stopRef.current = false;
+    setBusy(true);
+    for (let i = 0; i < queue.length; i++) {
+      if (queue[i].status === "cocok") continue; // sudah selesai pada putaran sebelumnya
+      if (stopRef.current) { patch(i, { status: "dilewati" }); continue; }
+      setCurrent(i);
+      patch(i, { status: "berjalan", error: "", result: null });
+      try {
+        const res = await runUpload(queue[i].file, setProgress);
+        patch(i, { status: res.ok ? "cocok" : "tidakcocok", result: res });
+      } catch (e) {
+        patch(i, { status: "gagal", error: String(e.message || e) });
+      }
       loadHistory();
     }
+    setCurrent(-1);
+    setBusy(false);
+    setProgress(null);
   }
+
+  const done = queue.filter((q) => ["cocok", "tidakcocok", "gagal", "dilewati"].includes(q.status)).length;
+  const canStart = queue.length > 0 && !busy && queue.some((q) => q.status !== "cocok");
 
   return (
     <>
       <h1>Upload laporan</h1>
       <div className="card">
         <p className="muted small" style={{ marginTop: 0 }}>
-          Pilih file CSV mentah langsung dari dashboard TikTok (MCN atau TAP). Jangan dibuka atau disimpan ulang di Excel/Sheets
-          dulu. Jenis laporan dikenali otomatis dari kolomnya. File yang sama boleh diunggah ulang tanpa membuat data ganda.
+          Pilih satu atau banyak file CSV mentah langsung dari dashboard TikTok (MCN atau TAP). Jangan dibuka atau disimpan ulang
+          di Excel/Sheets dulu. Jenis laporan dikenali otomatis dari kolomnya. File diproses satu per satu menurut urutan nama.
+          File yang sama boleh diunggah ulang tanpa membuat data ganda.
         </p>
         <div className="row">
-          <label>File CSV
-            <input type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => { setFile(e.target.files?.[0] || null); setResult(null); setError(""); }} />
+          <label>File CSV (boleh banyak)
+            <input type="file" multiple accept=".csv,text/csv" disabled={busy} onChange={pick} />
           </label>
-          <button disabled={!file || busy} onClick={start}>{busy ? "Mengunggah..." : "Mulai upload"}</button>
+          <button disabled={!canStart} onClick={start}>
+            {busy ? "Mengunggah..." : queue.some((q) => q.status === "gagal" || q.status === "tidakcocok" || q.status === "dilewati") ? "Ulangi yang belum berhasil" : `Mulai upload${queue.length > 1 ? ` (${queue.length} file)` : ""}`}
+          </button>
+          {busy && <button className="secondary" onClick={() => { stopRef.current = true; }}>Berhenti setelah file ini</button>}
         </div>
-        {file && <p className="muted small">{file.name} · {(file.size / 1048576).toFixed(1)} MB</p>}
-        {progress && busy && (
+        {busy && progress && (
           <>
             <div className="bar"><div style={{ width: `${progress.percent}%` }} /></div>
-            <p className="small">{progress.stage} · {progress.percent}%{progress.rows ? ` · ${num(progress.rows)} baris dibaca, ${num(progress.sent)} tersimpan` : ""}</p>
-            <p className="muted small">Jangan tutup halaman ini sampai selesai.</p>
+            <p className="small">
+              File {current + 1} dari {queue.length}: <strong>{queue[current]?.file.name}</strong><br />
+              {progress.stage} · {progress.percent}%{progress.rows ? ` · ${num(progress.rows)} baris dibaca, ${num(progress.sent)} tersimpan` : ""}
+            </p>
+            <p className="muted small">Jangan tutup atau muat ulang halaman ini sampai semua file selesai.</p>
           </>
         )}
       </div>
 
-      {error && <div className="card err"><strong>Gagal.</strong> {error}</div>}
-
-      {result && (
-        <div className={`card ${result.ok ? "okbox" : "err"}`}>
-          <strong>{result.ok ? "Berhasil dan cocok dengan file." : "Selesai tetapi angka tidak cocok."}</strong>
-          <p className="small">
-            {result.source} ({result.version}) · {num(result.row_count)} baris · {num(result.order_count)} order unik · GMV {rp(result.total_gmv)}
-            · periode {result.period_start} s.d. {result.period_end}
-          </p>
-          <p className="small">Menurut file: {num(result.client_row_count)} baris · GMV {rp(result.client_gmv)}</p>
-          {result.error && <p className="small">{result.error}</p>}
-        </div>
+      {queue.length > 0 && (
+        <>
+          <h2>Antrean ({done}/{queue.length} selesai)</h2>
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>File</th><th>Ukuran</th><th>Sumber</th><th>Baris</th><th>Order</th><th>GMV</th><th>Status</th></tr></thead>
+              <tbody>
+                {queue.map((q, i) => (
+                  <tr key={q.file.name + i} title={q.error || q.result?.error || ""}>
+                    <td>{q.file.name}</td>
+                    <td>{(q.file.size / 1048576).toFixed(1)} MB</td>
+                    <td>{q.result?.source ?? "-"}</td>
+                    <td>{q.result ? num(q.result.row_count) : "-"}</td>
+                    <td>{q.result ? num(q.result.order_count) : "-"}</td>
+                    <td>{q.result ? rp(q.result.total_gmv) : "-"}</td>
+                    <td><span className={`tag ${q.status}`}>{STATUS_LABEL[q.status]}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {queue.filter((q) => q.error || q.result?.error).map((q, i) => (
+            <div key={i} className="card err small"><strong>{q.file.name}:</strong> {q.error || q.result.error}</div>
+          ))}
+        </>
       )}
 
       <h2>Riwayat upload</h2>

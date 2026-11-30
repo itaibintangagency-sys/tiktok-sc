@@ -24,6 +24,8 @@ input[type="date"]::-webkit-datetime-edit-year-field, input[type="date"]::-webki
 input:disabled, select:disabled { color:#374151; background:#f3f4f6; opacity:1; }
 button { padding:9px 16px; border-radius:8px; border:1px solid var(--brand); background:var(--brand); color:#fff; font-size:15px; cursor:pointer; }
 button:disabled { opacity:.5; cursor:not-allowed; }
+button.secondary { background:#fff; color:#111827; border-color:#9ca3af; }
+.tag.cocok { background:#dcfce7; color:var(--ok); } .tag.tidakcocok, .tag.gagal { background:#fee2e2; color:var(--bad); } .tag.berjalan { background:#dbeafe; color:#1d4ed8; } .tag.dilewati { background:#f3f4f6; color:#374151; }
 button.link { background:none; border:none; color:var(--muted); padding:0; text-decoration:underline; }
 table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
