@@ -24,6 +24,10 @@ input[type="date"]::-webkit-datetime-edit-year-field, input[type="date"]::-webki
 input:disabled, select:disabled { color:#374151; background:#f3f4f6; opacity:1; }
 button { padding:9px 16px; border-radius:8px; border:1px solid var(--brand); background:var(--brand); color:#fff; font-size:15px; cursor:pointer; }
 button:disabled { opacity:.5; cursor:not-allowed; }
+textarea { width:100%; padding:8px 10px; border:1px solid #9ca3af; border-radius:8px; font-size:13px; background:#fff; color:#111827; font-family: ui-monospace, Consolas, monospace; }
+textarea.secret { -webkit-text-security: disc; }
+pre.preview { background:#f3f4f6; border:1px solid var(--line); border-radius:8px; padding:10px; white-space:pre-wrap; word-break:break-all; font-size:12px; max-height:260px; overflow:auto; color:#111827; }
+code { background:#f3f4f6; padding:1px 5px; border-radius:4px; font-size:12px; }
 button.secondary { background:#fff; color:#111827; border-color:#9ca3af; }
 .tag.cocok { background:#dcfce7; color:var(--ok); } .tag.tidakcocok, .tag.gagal { background:#fee2e2; color:var(--bad); } .tag.berjalan { background:#dbeafe; color:#1d4ed8; } .tag.dilewati { background:#f3f4f6; color:#374151; }
 button.link { background:none; border:none; color:var(--muted); padding:0; text-decoration:underline; }

@@ -42,6 +42,7 @@ export default function AuthGate({ allow = ["admin", "data", "viewer"], children
         <nav>
           <Link href="/shops">Toko</Link>
           {["admin", "data"].includes(state.role) && <Link href="/upload">Upload</Link>}
+          {state.role === "admin" && <Link href="/settings">Pengaturan</Link>}
         </nav>
         <span className="muted small">{state.email} · {state.role ?? "tanpa peran"}</span>
         <button className="link" onClick={logout}>Keluar</button>
