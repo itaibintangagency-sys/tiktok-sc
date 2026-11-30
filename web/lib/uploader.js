@@ -24,6 +24,16 @@ async function rpcRetry(sb, fn, args, tries = 3) {
   return last;
 }
 
+/** Apakah penyimpanan BigQuery sudah dikonfigurasi di server? */
+async function bqAvailable() {
+  try {
+    const r = await fetch("/api/bq-load");
+    return r.ok && (await r.json()).enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 function readHeader(file) {
   return new Promise((resolve, reject) => {
     Papa.parse(file, {
@@ -99,10 +109,37 @@ export async function runUpload(file, onProgress) {
   let buffer = [];
   const orders = new Set();
 
+  // Salinan baris mentah ke BigQuery (arsip jangka panjang). Kegagalan di sini TIDAK menggagalkan unggahan
+  // ke database; hanya dicatat sebagai peringatan dan pengiriman ke BigQuery dihentikan untuk file ini.
+  let bqOn = await bqAvailable();
+  let bqError = null;
+  let bqRows = 0;
+  const bqCleared = new Set();
+  const sendBq = async (part) => {
+    if (!bqOn) return;
+    try {
+      const clear = [...new Set(part.map((r) => String(r.time_created).slice(0, 10)))].filter((d) => !bqCleared.has(d));
+      const { data: s } = await sb.auth.getSession();
+      const res = await fetch("/api/bq-load", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${s.session?.access_token}` },
+        body: JSON.stringify({ source, clear, rows: part }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      clear.forEach((d) => bqCleared.add(d));
+      bqRows += part.length;
+    } catch (e) {
+      bqOn = false;
+      bqError = String(e.message || e);
+    }
+  };
+
   const sendPart = async (part) => {
     const { error } = await rpcRetry(sb, "ingest_order_chunk", { p_batch: batchId, p_rows: part });
     if (error) throw new Error(`Gagal menyimpan baris: ${error.message}`);
     sent += part.length;
+    await sendBq(part);
   };
 
   try {
@@ -198,8 +235,11 @@ export async function runUpload(file, onProgress) {
         refreshWarning = (refreshWarning ? refreshWarning + " " : "") + `Pembersihan baris lama gagal (${String(ep.message || ep)}); ukuran database belum dikurangi.`;
       }
     }
+    if (bqError) {
+      refreshWarning = (refreshWarning ? refreshWarning + " " : "") + `Salinan ke BigQuery gagal (${bqError}); data tetap aman di database. Unggah ulang file ini untuk mencoba lagi.`;
+    }
     onProgress({ stage: "Selesai", percent: 100, rows: rowCount, sent });
-    return { ...fin, purged, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed, refresh_warning: refreshWarning };
+    return { ...fin, bq_rows: bqRows, purged, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed, refresh_warning: refreshWarning };
   } catch (err) {
     // Tandai batch gagal agar tidak menggantung sebagai 'uploading'.
     await sb.from("upload_batch").update({ status: "failed", error: String(err.message || err), finished_at: new Date().toISOString() }).eq("id", batchId);
