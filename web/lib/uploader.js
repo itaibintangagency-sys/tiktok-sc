@@ -107,6 +107,9 @@ export async function runUpload(file, onProgress) {
 
   try {
     await new Promise((resolve, reject) => {
+      // PENTING: parser.abort() memanggil complete() lebih dulu. Tanpa penanda ini, error di tengah file
+      // tertelan (promise terselesaikan "berhasil") dan file yang terpotong dianggap selesai.
+      let fatal = null;
       Papa.parse(file, {
         skipEmptyLines: true,
         chunkSize: 4 * 1024 * 1024,
@@ -137,11 +140,16 @@ export async function runUpload(file, onProgress) {
             });
             parser.resume();
           } catch (err) {
+            fatal = err;
             parser.abort();
             reject(err);
           }
         },
-        complete: () => resolve(),
+        complete: (res) => {
+          if (fatal) return reject(fatal);
+          if (res?.meta?.aborted) return reject(new Error("Pembacaan file dihentikan sebelum selesai."));
+          resolve();
+        },
         error: (err) => reject(err),
       });
     });
@@ -175,8 +183,23 @@ export async function runUpload(file, onProgress) {
         await sb.from("upload_batch").update({ error: refreshWarning }).eq("id", batchId);
       }
     }
+    // Pembersihan: simpan baris order mentah 31 hari terakhir saja (ringkasan harian tidak disentuh).
+    let purged = 0;
+    if (fin.ok) {
+      try {
+        for (let i = 0; i < 40; i++) {
+          onProgress({ stage: "Membersihkan baris order lama (di luar 31 hari)...", percent: 99, rows: rowCount, sent });
+          const { data: pg, error: ep } = await rpcRetry(sb, "purge_order_lines", { p_keep_days: 31, p_batch_days: 3 });
+          if (ep) throw new Error(ep.message);
+          purged += pg.dihapus || 0;
+          if (pg.selesai) break;
+        }
+      } catch (ep) {
+        refreshWarning = (refreshWarning ? refreshWarning + " " : "") + `Pembersihan baris lama gagal (${String(ep.message || ep)}); ukuran database belum dikurangi.`;
+      }
+    }
     onProgress({ stage: "Selesai", percent: 100, rows: rowCount, sent });
-    return { ...fin, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed, refresh_warning: refreshWarning };
+    return { ...fin, purged, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed, refresh_warning: refreshWarning };
   } catch (err) {
     // Tandai batch gagal agar tidak menggantung sebagai 'uploading'.
     await sb.from("upload_batch").update({ status: "failed", error: String(err.message || err), finished_at: new Date().toISOString() }).eq("id", batchId);

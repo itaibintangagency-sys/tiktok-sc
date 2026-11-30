@@ -8,7 +8,7 @@ import { num, pct, rp } from "../../lib/format";
 
 function CreatorsInner() {
   const [source, setSource] = useState("TAP");
-  const r = useDataRange(source);
+  const r = useDataRange(source, { raw: true });
   const [rows, setRows] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
@@ -38,7 +38,7 @@ function CreatorsInner() {
   return (
     <>
       <h1>Performa kreator</h1>
-      <RangeBar source={source} setSource={setSource} r={r}>
+      <RangeBar source={source} setSource={setSource} r={r} note="Baris order mentah hanya disimpan 31 hari terakhir, jadi halaman ini hanya menampilkan rentang itu. Peringkat toko dan tren harian tetap lengkap di menu Toko.">
         <label>Cari username<input value={q} onChange={(e) => setQ(e.target.value)} /></label>
       </RangeBar>
       {error && <div className="card err">{error}</div>}

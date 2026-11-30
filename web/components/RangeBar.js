@@ -1,6 +1,6 @@
 "use client";
 
-export default function RangeBar({ source, setSource, r, children }) {
+export default function RangeBar({ source, setSource, r, children, note }) {
   return (
     <>
       <div className="card row">
@@ -14,6 +14,7 @@ export default function RangeBar({ source, setSource, r, children }) {
         {children}
         {r.range && <span className="muted small">Data tersedia: {r.range.min_day} s.d. {r.range.max_day}</span>}
       </div>
+      {note && <p className="muted small">{note}</p>}
       {r.error && <div className="card err">{r.error}</div>}
       {!r.range && !r.error && <div className="card warn">Belum ada data {source}. Unggah laporan di menu Upload.</div>}
       {r.tooLong && <div className="card warn">Rentang {r.days} hari terlalu panjang untuk halaman ini. Pilih paling banyak 31 hari.</div>}

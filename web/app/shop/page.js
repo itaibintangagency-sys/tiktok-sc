@@ -22,10 +22,17 @@ function ShopInner() {
   useEffect(() => {
     if (!code || !from || !to) return;
     // Peringkat produk dibatasi 31 hari terakhir dari rentang yang dipilih.
-    const start = addDays(to, -30) > from ? addDays(to, -30) : from;
-    setProdNote(start > from ? `Produk dihitung ${start} s.d. ${to} (maksimal 31 hari).` : "");
-    getSupabase().rpc("product_ranking", { p_source: source, p_from: start, p_to: to, p_shop_code: code, p_limit: 20 })
-      .then(({ data }) => setProds(data || []));
+    (async () => {
+      const sb = getSupabase();
+      const { data: rr } = await sb.rpc("raw_range");
+      const rawMin = rr?.[0]?.min_day;
+      let start = addDays(to, -30) > from ? addDays(to, -30) : from;
+      if (rawMin && start < rawMin) start = rawMin;
+      if (start > to) { setProds([]); setProdNote("Baris order untuk rentang ini sudah dibersihkan (hanya 31 hari terakhir yang disimpan)."); return; }
+      setProdNote(start > from ? `Produk dihitung ${start} s.d. ${to} (baris order hanya disimpan 31 hari terakhir).` : "");
+      const { data } = await sb.rpc("product_ranking", { p_source: source, p_from: start, p_to: to, p_shop_code: code, p_limit: 20 });
+      setProds(data || []);
+    })();
   }, [code, source, from, to]);
 
   useEffect(() => {

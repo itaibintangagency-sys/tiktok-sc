@@ -2,20 +2,17 @@ import { HEADERS } from "./headers.js";
 
 // Posisi kolom (mulai 0) per versi header. Pemetaan berdasarkan POSISI karena MCN 8-22 Nov
 // memakai nama 'Commissions & rewards' untuk dua kolom berbeda.
+// Hanya kolom yang disimpan di database yang dikirim (tabel order_line dirampingkan untuk paket gratis).
 const MCN_COLS = {
   order_id: 0, sku_id: 1, product_id: 2, product_name: 3, price: 4, quantity: 5, refunded: 6,
   creator_username: 7, shop_name: 9, shop_code: 10, order_type: 12, settlement_status: 13,
-  content_type: 14, commission_gmv: 23, est_base_commission: 24, commission_base: 29,
-  creator_earnings: 37, agency_earnings_before_tax: 38, agency_earnings: 41,
-  invitation_id: 42, time_created: 43, time_delivered: 44, payment_status: 46,
+  content_type: 14, commission_gmv: 23, creator_earnings: 37, agency_earnings: 41, time_created: 43,
 };
 
 const TAP_COLS = {
   order_id: 0, sku_id: 1, creator_username: 2, product_id: 3, product_name: 4, price: 5,
   quantity: 6, refunded: 7, shop_name: 8, shop_code: 9, order_type: 11, settlement_status: 12,
-  content_type: 13, commission_gmv: 17, est_base_commission: 21, est_partner_commission: 22,
-  est_creator_commission: 30, commission_base: 33, partner_commission: 34,
-  creator_commission: 39, time_created: 42, time_delivered: 43, payment_status: 45,
+  content_type: 13, commission_gmv: 17, time_created: 42,
 };
 
 export const SPECS = {
@@ -24,12 +21,9 @@ export const SPECS = {
   TAP_V1: { source: "TAP", cols: TAP_COLS },
 };
 
-const NUMERIC = ["price", "quantity", "commission_gmv", "est_base_commission", "commission_base",
-  "creator_earnings", "agency_earnings_before_tax", "agency_earnings", "est_partner_commission",
-  "est_creator_commission", "partner_commission", "creator_commission"];
+const NUMERIC = ["price", "quantity", "commission_gmv", "creator_earnings", "agency_earnings"];
 const NUM_RE = /^-?\d+(\.\d+)?$/;
 const TIME_RE = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
-
 /** Cocokkan header file dengan versi yang dikenal. Mengembalikan {version} atau {error}. */
 export function detectVersion(header) {
   const h = header.map((x) => String(x ?? "").replace(/^﻿/, "").trim());
@@ -80,11 +74,6 @@ export function mapRow(row, version, lineNo) {
   const tc = toIsoTime(o.time_created);
   if (!tc) throw new Error(`Baris ${lineNo}: format waktu tidak dikenal (${o.time_created})`);
   o.time_created = tc;
-  if (o.time_delivered !== null) {
-    const td = toIsoTime(o.time_delivered);
-    if (!td) throw new Error(`Baris ${lineNo}: format waktu kirim tidak dikenal (${o.time_delivered})`);
-    o.time_delivered = td;
-  }
   if (o.commission_gmv === null) o.commission_gmv = "0";
   return o;
 }
