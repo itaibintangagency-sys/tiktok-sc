@@ -2,11 +2,61 @@
 import { useEffect, useMemo, useState } from "react";
 import AuthGate from "../../components/AuthGate";
 import { getSupabase } from "../../lib/supabase";
+import { recomputeSummary } from "../../lib/uploader";
 import { addDays, num, rp } from "../../lib/format";
 
 function median(a) {
   const s = [...a].sort((x, y) => x - y);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
+}
+
+function IntegrityCard() {
+  const [rows, setRows] = useState(null);
+  const [canFix, setCanFix] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    const sb = getSupabase();
+    const { data, error: e } = await sb.rpc("integrity_report");
+    if (e) { setError(e.message); return; }
+    setRows(data || []);
+    const { data: u } = await sb.auth.getUser();
+    const { data: r } = await sb.from("user_role").select("role").eq("user_id", u?.user?.id).maybeSingle();
+    setCanFix(["admin", "data"].includes(r?.role));
+  };
+  useEffect(() => { load(); }, []);
+
+  async function fix(x) {
+    setBusy(x.file_name); setMsg(""); setError("");
+    try {
+      await recomputeSummary(x.source, x.period_start, x.period_end, (m) => setMsg(`${x.file_name}: ${m}`));
+      setMsg(`${x.file_name}: selesai dihitung ulang.`);
+      await load();
+    } catch (e) { setError(String(e.message || e)); }
+    setBusy("");
+  }
+
+  if (error && !rows) return <div className="card err">{error}</div>;
+  if (!rows) return <div className="card"><p className="muted">Memeriksa data...</p></div>;
+  const bad = rows.filter((x) => !x.ok);
+  return (
+    <div className={`card ${bad.length ? "err" : "okbox"}`}>
+      <strong>Pemeriksaan otomatis: {bad.length === 0 ? `semua ${rows.length} file cocok.` : `${bad.length} dari ${rows.length} file tidak cocok.`}</strong>
+      <p className="small" style={{ marginBottom: bad.length ? 8 : 0 }}>
+        Membandingkan jumlah baris dan GMV tiap file yang diunggah dengan ringkasan harian yang dipakai dashboard.
+      </p>
+      {bad.map((x) => (
+        <div key={x.file_name + x.period_start} className="small" style={{ marginBottom: 6 }}>
+          <strong>{x.file_name}</strong> ({x.source}, {x.period_start} s.d. {x.period_end}): file {num(x.rows_batch)} baris, ringkasan {num(x.rows_summary)} baris.{" "}
+          {canFix && <button className="link" disabled={!!busy} onClick={() => fix(x)}>{busy === x.file_name ? "Menghitung..." : "Perbaiki otomatis"}</button>}
+        </div>
+      ))}
+      {msg && <p className="small">{msg}</p>}
+      {error && <p className="small" style={{ color: "var(--bad)" }}>{error}</p>}
+    </div>
+  );
 }
 
 function CoverageInner() {
@@ -52,6 +102,7 @@ function CoverageInner() {
   return (
     <>
       <h1>Kelengkapan data</h1>
+      <IntegrityCard />
       <div className="card row">
         <label>Sumber
           <select value={source} onChange={(e) => setSource(e.target.value)}>

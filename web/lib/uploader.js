@@ -5,6 +5,25 @@ import { detectVersion, mapRow } from "./mapRow";
 
 const CHUNK_ROWS = 2000;
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Panggil RPC dan ulangi bila database membatalkan karena batas waktu. Pembatalan karena timeout
+ * membatalkan transaksinya juga, jadi mengulang aman (tidak menggandakan data atau hitungan).
+ * Kesalahan lain (jaringan, izin, data) tidak diulang.
+ */
+async function rpcRetry(sb, fn, args, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    const res = await sb.rpc(fn, args);
+    if (!res.error) return res;
+    last = res;
+    if (!/statement timeout/i.test(res.error.message || "")) return res;
+    await sleep(1500 * (i + 1));
+  }
+  return last;
+}
+
 function readHeader(file) {
   return new Promise((resolve, reject) => {
     Papa.parse(file, {
@@ -36,7 +55,15 @@ export async function recomputeSummary(source, from, to, onProgress) {
   const sb = getSupabase();
   for (const [a, b] of daySlices(from, to)) {
     onProgress?.(`Menghitung ${a} s.d. ${b}...`);
-    const { error } = await sb.rpc("refresh_shop_perf_daily", { p_source: source, p_from: a, p_to: b });
+    let { error } = await rpcRetry(sb, "refresh_shop_perf_daily", { p_source: source, p_from: a, p_to: b });
+    if (error && a !== b) {
+      // Cadangan: hitung per hari bila potongan 3 hari terlalu berat.
+      for (let d = a; d <= b; d = new Date(new Date(`${d}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10)) {
+        onProgress?.(`Menghitung ${d}...`);
+        ({ error } = await rpcRetry(sb, "refresh_shop_perf_daily", { p_source: source, p_from: d, p_to: d }));
+        if (error) break;
+      }
+    }
     if (error) throw new Error(error.message);
   }
 }
@@ -73,7 +100,7 @@ export async function runUpload(file, onProgress) {
   const orders = new Set();
 
   const sendPart = async (part) => {
-    const { error } = await sb.rpc("ingest_order_chunk", { p_batch: batchId, p_rows: part });
+    const { error } = await rpcRetry(sb, "ingest_order_chunk", { p_batch: batchId, p_rows: part });
     if (error) throw new Error(`Gagal menyimpan baris: ${error.message}`);
     sent += part.length;
   };
@@ -132,19 +159,16 @@ export async function runUpload(file, onProgress) {
       .eq("id", batchId);
     if (eu) throw new Error(`Gagal mencatat angka file: ${eu.message}`);
 
-    const { data: fin, error: ef } = await sb.rpc("finalize_upload", { p_batch: batchId });
+    const { data: fin, error: ef } = await rpcRetry(sb, "finalize_upload", { p_batch: batchId });
     if (ef) throw new Error(`Gagal menutup batch: ${ef.message}`);
 
     let refreshed = 0;
     let refreshWarning = null;
     if (fin.ok && fin.period_start && fin.period_end) {
       try {
-        for (const [from, to] of daySlices(fin.period_start, fin.period_end)) {
-          onProgress({ stage: `Menghitung ringkasan harian ${from} s.d. ${to}...`, percent: 99, rows: rowCount, sent });
-          const { error: er } = await sb.rpc("refresh_shop_perf_daily", { p_source: source, p_from: from, p_to: to });
-          if (er) throw new Error(er.message);
-          refreshed++;
-        }
+        await recomputeSummary(source, fin.period_start, fin.period_end, (m) =>
+          onProgress({ stage: `Ringkasan harian: ${m}`, percent: 99, rows: rowCount, sent }));
+        refreshed = 1;
       } catch (er) {
         // Data sudah tersimpan dan cocok; hanya ringkasan harian yang belum lengkap. Batch tidak ditandai gagal.
         refreshWarning = `Data tersimpan dan cocok, tetapi ringkasan harian belum lengkap (${String(er.message || er)}). Pakai tombol "Hitung ulang ringkasan" di riwayat.`;
