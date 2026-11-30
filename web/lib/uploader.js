@@ -31,6 +31,16 @@ function* daySlices(from, to) {
   }
 }
 
+/** Hitung ulang ringkasan harian untuk satu sumber dan rentang tanggal (3 hari per panggilan). */
+export async function recomputeSummary(source, from, to, onProgress) {
+  const sb = getSupabase();
+  for (const [a, b] of daySlices(from, to)) {
+    onProgress?.(`Menghitung ${a} s.d. ${b}...`);
+    const { error } = await sb.rpc("refresh_shop_perf_daily", { p_source: source, p_from: a, p_to: b });
+    if (error) throw new Error(error.message);
+  }
+}
+
 /**
  * Unggah satu file CSV mentah MCN/TAP.
  * Alur: cek header -> buat batch -> kirim baris bertahap -> tutup batch (rekonsiliasi) -> hitung ringkasan harian.
@@ -126,16 +136,23 @@ export async function runUpload(file, onProgress) {
     if (ef) throw new Error(`Gagal menutup batch: ${ef.message}`);
 
     let refreshed = 0;
+    let refreshWarning = null;
     if (fin.ok && fin.period_start && fin.period_end) {
-      for (const [from, to] of daySlices(fin.period_start, fin.period_end)) {
-        onProgress({ stage: `Menghitung ringkasan harian ${from} s.d. ${to}...`, percent: 99, rows: rowCount, sent });
-        const { error: er } = await sb.rpc("refresh_shop_perf_daily", { p_source: source, p_from: from, p_to: to });
-        if (er) throw new Error(`Gagal menghitung ringkasan harian: ${er.message}`);
-        refreshed++;
+      try {
+        for (const [from, to] of daySlices(fin.period_start, fin.period_end)) {
+          onProgress({ stage: `Menghitung ringkasan harian ${from} s.d. ${to}...`, percent: 99, rows: rowCount, sent });
+          const { error: er } = await sb.rpc("refresh_shop_perf_daily", { p_source: source, p_from: from, p_to: to });
+          if (er) throw new Error(er.message);
+          refreshed++;
+        }
+      } catch (er) {
+        // Data sudah tersimpan dan cocok; hanya ringkasan harian yang belum lengkap. Batch tidak ditandai gagal.
+        refreshWarning = `Data tersimpan dan cocok, tetapi ringkasan harian belum lengkap (${String(er.message || er)}). Pakai tombol "Hitung ulang ringkasan" di riwayat.`;
+        await sb.from("upload_batch").update({ error: refreshWarning }).eq("id", batchId);
       }
     }
     onProgress({ stage: "Selesai", percent: 100, rows: rowCount, sent });
-    return { ...fin, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed };
+    return { ...fin, source, version, file_name: file.name, client_row_count: rowCount, client_gmv: gmv, refreshed, refresh_warning: refreshWarning };
   } catch (err) {
     // Tandai batch gagal agar tidak menggantung sebagai 'uploading'.
     await sb.from("upload_batch").update({ status: "failed", error: String(err.message || err), finished_at: new Date().toISOString() }).eq("id", batchId);

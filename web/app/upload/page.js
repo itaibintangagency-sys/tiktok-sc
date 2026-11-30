@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AuthGate from "../../components/AuthGate";
 import { getSupabase } from "../../lib/supabase";
-import { runUpload } from "../../lib/uploader";
+import { recomputeSummary, runUpload } from "../../lib/uploader";
 import { num, rp } from "../../lib/format";
 
 const STATUS_LABEL = { menunggu: "Menunggu", berjalan: "Berjalan", cocok: "Berhasil & cocok", tidakcocok: "Tidak cocok", gagal: "Gagal", dilewati: "Dilewati" };
@@ -14,6 +14,19 @@ function UploadInner() {
   const [progress, setProgress] = useState(null);
   const [history, setHistory] = useState([]);
   const stopRef = useRef(false);
+  const [recalc, setRecalc] = useState({ id: null, msg: "", err: false });
+
+  async function hitungUlang(b) {
+    setRecalc({ id: b.id, msg: "Memulai...", err: false });
+    try {
+      await recomputeSummary(b.source, b.period_start, b.period_end, (m) => setRecalc({ id: b.id, msg: m, err: false }));
+      setRecalc({ id: b.id, msg: "Selesai.", err: false });
+      await getSupabase().from("upload_batch").update({ error: null }).eq("id", b.id);
+      loadHistory();
+    } catch (e) {
+      setRecalc({ id: b.id, msg: String(e.message || e), err: true });
+    }
+  }
 
   const loadHistory = useCallback(async () => {
     const { data } = await getSupabase()
@@ -110,8 +123,10 @@ function UploadInner() {
               </tbody>
             </table>
           </div>
-          {queue.filter((q) => q.error || q.result?.error).map((q, i) => (
-            <div key={i} className="card err small"><strong>{q.file.name}:</strong> {q.error || q.result.error}</div>
+          {queue.filter((q) => q.error || q.result?.error || q.result?.refresh_warning).map((q, i) => (
+            <div key={i} className={`card small ${q.result?.refresh_warning && !q.error && !q.result?.error ? "warn" : "err"}`}>
+              <strong>{q.file.name}:</strong> {q.error || q.result.error || q.result.refresh_warning}
+            </div>
           ))}
         </>
       )}
@@ -119,7 +134,7 @@ function UploadInner() {
       <h2>Riwayat upload</h2>
       <div className="tablewrap">
         <table>
-          <thead><tr><th>File</th><th>Sumber</th><th>Periode</th><th>Baris</th><th>Order</th><th>GMV</th><th>Status</th></tr></thead>
+          <thead><tr><th>File</th><th>Sumber</th><th>Periode</th><th>Baris</th><th>Order</th><th>GMV</th><th>Status</th><th>Ringkasan</th></tr></thead>
           <tbody>
             {history.map((b) => (
               <tr key={b.id} title={b.error || ""}>
@@ -127,9 +142,19 @@ function UploadInner() {
                 <td>{b.period_start ? `${b.period_start} s.d. ${b.period_end}` : "-"}</td>
                 <td>{num(b.row_count)}</td><td>{num(b.order_count)}</td><td>{rp(b.total_gmv)}</td>
                 <td><span className={`tag ${b.status}`}>{b.status}</span></td>
+                <td>
+                  {b.status === "loaded" && b.period_start ? (
+                    <>
+                      <button className="link" disabled={busy || recalc.id === b.id && !recalc.err && recalc.msg !== "Selesai."} onClick={() => hitungUlang(b)}>
+                        {b.error ? "Hitung ulang (belum lengkap)" : "Hitung ulang"}
+                      </button>
+                      {recalc.id === b.id && <div className="small" style={{ color: recalc.err ? "var(--bad)" : "var(--ok)", whiteSpace: "normal" }}>{recalc.msg}</div>}
+                    </>
+                  ) : "-"}
+                </td>
               </tr>
             ))}
-            {history.length === 0 && <tr><td colSpan={7} className="muted">Belum ada upload.</td></tr>}
+            {history.length === 0 && <tr><td colSpan={8} className="muted">Belum ada upload.</td></tr>}
           </tbody>
         </table>
       </div>
