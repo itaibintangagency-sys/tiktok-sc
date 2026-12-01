@@ -5,12 +5,14 @@ import AuthGate from "../../components/AuthGate";
 import RangeBar from "../../components/RangeBar";
 import { getSupabase } from "../../lib/supabase";
 import { useDataRange } from "../../lib/useRange";
+import { bqQuery } from "../../lib/bq";
 import { downloadCsv } from "../../lib/csv";
 import { num, pct, rp } from "../../lib/format";
 
 function ProductsInner() {
   const [source, setSource] = useState("TAP");
-  const r = useDataRange(source, { raw: true });
+  const [useBq, setUseBq] = useState(false); // arsip BigQuery (riwayat lebih panjang)
+  const r = useDataRange(source, useBq ? { bq: true } : { raw: true });
   const [rows, setRows] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
@@ -21,14 +23,16 @@ function ProductsInner() {
     let alive = true;
     (async () => {
       setLoading(true); setError("");
-      const { data, error } = await getSupabase().rpc("product_ranking", { p_source: source, p_from: r.from, p_to: r.to, p_shop_code: null, p_limit: 300 });
+      const { data, error } = useBq
+        ? await bqQuery({ kind: "products", source, from: r.from, to: r.to, limit: 300 })
+        : await getSupabase().rpc("product_ranking", { p_source: source, p_from: r.from, p_to: r.to, p_shop_code: null, p_limit: 300 });
       if (!alive) return;
       setLoading(false);
       if (error) { setError(error.message.includes("timeout") ? "Terlalu lama. Pilih rentang tanggal yang lebih pendek." : error.message); setRows([]); return; }
       setRows(data || []);
     })();
     return () => { alive = false; };
-  }, [source, r.from, r.to, r.valid]);
+  }, [source, r.from, r.to, r.valid, useBq]);
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -39,7 +43,8 @@ function ProductsInner() {
   return (
     <>
       <h1>Performa produk</h1>
-      <RangeBar source={source} setSource={setSource} r={r} note="Baris order mentah hanya disimpan 31 hari terakhir, jadi halaman ini hanya menampilkan rentang itu. Peringkat toko dan tren harian tetap lengkap di menu Toko.">
+      <RangeBar source={source} setSource={setSource} r={r} note={useBq ? "Riwayat penuh dari arsip BigQuery (maks 93 hari per tampilan)." : "Mode cepat: baris order mentah di database hanya 31 hari terakhir. Aktifkan arsip BigQuery untuk riwayat lebih panjang."}>
+        <label><input type="checkbox" checked={useBq} onChange={(e) => setUseBq(e.target.checked)} /> Arsip BigQuery (riwayat panjang)</label>
         <label>Cari (nama produk/toko/ID)<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mis. mukena" /></label>
         <button className="secondary" disabled={!shown.length} onClick={() => downloadCsv(`produk_${source}_${r.from}_${r.to}.csv`, [{ key: "product_id", label: "ID Produk" }, { key: "product_name", label: "Nama Produk" }, { key: "shop_code", label: "Kode Toko" }, { key: "shop_name", label: "Nama Toko" }, { key: "gmv", label: "GMV" }, { key: "gmv_settled", label: "GMV settle" }, { key: "order_count", label: "Order" }, { key: "quantity", label: "Jumlah" }], shown)}>Unduh CSV</button>
       </RangeBar>

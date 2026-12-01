@@ -62,6 +62,32 @@ async function waitJob(jobId, maxMs = 45000) {
   }
 }
 
+/** Jalankan query berparameter (hanya SELECT yang dirakit di server) dan kembalikan array objek. */
+export async function queryRows(sql, params = {}) {
+  const queryParameters = Object.entries(params).map(([name, v]) => {
+    const type = v instanceof Date ? "DATE" : typeof v === "number" ? "INT64" : "STRING";
+    return { name, parameterType: { type }, parameterValue: { value: String(v) } };
+  });
+  let j = await api(`/bigquery/v2/projects/${BQ_PROJECT}/queries`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: sql, useLegacySql: false, location: LOCATION, timeoutMs: 40000, parameterMode: "NAMED", queryParameters, maximumBytesBilled: String(2 * 1024 ** 3) }),
+  });
+  if (j.jobComplete === false) {
+    await waitJob(j.jobReference.jobId);
+    j = await api(`/bigquery/v2/projects/${BQ_PROJECT}/queries/${j.jobReference.jobId}?location=${LOCATION}`);
+  }
+  const fields = j.schema?.fields || [];
+  return (j.rows || []).map((r) => {
+    const o = {};
+    fields.forEach((f, i) => {
+      const v = r.f[i].v;
+      o[f.name] = v === null ? null : ["INTEGER", "FLOAT", "NUMERIC"].includes(f.type) ? Number(v) : v;
+    });
+    return o;
+  });
+}
+
 /** Hapus baris sumber+tanggal tertentu (agar unggah ulang tidak menggandakan). */
 export async function clearDates(source, dates) {
   if (!dates.length) return;

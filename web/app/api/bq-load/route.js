@@ -5,6 +5,12 @@ export const maxDuration = 60;
 
 const MAX_ROWS = 6000;
 const toInt = (v) => (v === null || v === undefined || v === "" ? null : Math.round(Number(v)));
+// ID TikTok 19 digit melebihi batas angka JavaScript (2^53), jadi dikirim sebagai teks utuh (BigQuery menerima teks angka untuk INT64).
+const toId = (v) => {
+  const s = String(v ?? "").trim();
+  if (!/^\d{1,19}$/.test(s)) throw new Error(`ID tidak valid: ${s.slice(0, 30)}`);
+  return s;
+};
 
 /** Pastikan pemanggil login dan berperan admin/data. Mengembalikan true/false. */
 async function authorized(req) {
@@ -41,9 +47,9 @@ export async function POST(req) {
       const now = new Date().toISOString();
       await loadRows(rows.map((r) => ({
         source,
-        order_id: toInt(r.order_id),
-        sku_id: toInt(r.sku_id),
-        product_id: toInt(r.product_id),
+        order_id: toId(r.order_id),
+        sku_id: toId(r.sku_id),
+        product_id: toId(r.product_id),
         product_name: r.product_name ?? null,
         shop_code: r.shop_code ?? null,
         shop_name: r.shop_name ?? null,
