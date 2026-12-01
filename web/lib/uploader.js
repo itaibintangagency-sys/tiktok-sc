@@ -12,14 +12,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * membatalkan transaksinya juga, jadi mengulang aman (tidak menggandakan data atau hitungan).
  * Kesalahan lain (jaringan, izin, data) tidak diulang.
  */
-async function rpcRetry(sb, fn, args, tries = 3) {
+async function rpcRetry(sb, fn, args, tries = 5) {
   let last;
   for (let i = 0; i < tries; i++) {
-    const res = await sb.rpc(fn, args);
+    let res;
+    try {
+      res = await sb.rpc(fn, args);
+    } catch (e) {
+      // Gangguan jaringan (mis. "Failed to fetch"): ulangi. Bila server sempat menyimpan sebelum koneksi putus,
+      // angka rekonsiliasi saat penutupan batch akan menolak, jadi tidak ada data salah yang lolos diam-diam.
+      res = { error: { message: `network: ${e?.message || e}` } };
+    }
     if (!res.error) return res;
     last = res;
-    if (!/statement timeout/i.test(res.error.message || "")) return res;
-    await sleep(1500 * (i + 1));
+    if (!/statement timeout|network|failed to fetch|fetch failed|load failed/i.test(res.error.message || "")) return res;
+    await sleep(2000 * (i + 1));
   }
   return last;
 }
